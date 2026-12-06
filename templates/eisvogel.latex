@@ -897,7 +897,7 @@ $if(titlepage-background)$
   \setstretch{2}
   \vfill
   \vskip -8em
-  \noindent {\setstretch{1}\fontsize{36}{40}\selectfont \textbf{\MakeUppercase{$title$}}\par}
+  \noindent {\setstretch{1}\fontsize{36}{40}\selectfont \textbf{$title$}\par}
   $if(subtitle)$
   \vskip 1em
   {\Large $subtitle$}
@@ -910,7 +910,7 @@ $else$
 {
   \setstretch{1.4}
   \vfill
-  \noindent {\setstretch{1}\fontsize{36}{40}\selectfont \textbf{\MakeUppercase{$title$}}\par}
+  \noindent {\setstretch{1}\fontsize{36}{40}\selectfont \textbf{$title$}\par}
   $if(subtitle)$
   \vskip 1em
   {\Large $subtitle$}
