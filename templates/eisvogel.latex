@@ -883,6 +883,7 @@ $if(titlepage-background)$
 $endif$
 \newcommand{\colorRule}[3][black]{\textcolor[HTML]{#1}{\rule{#2}{#3}}}
 \begin{flushleft}
+\roboto
 \noindent
 \\[-1em]
 \color[HTML]{$if(titlepage-text-color)$$titlepage-text-color$$else$5F5F5F$endif$}
@@ -896,26 +897,26 @@ $if(titlepage-background)$
   \setstretch{2}
   \vfill
   \vskip -8em
-  \noindent {\huge \textbf{\textsf{$title$}}}
+  \noindent {\huge \textbf{$title$}}
   $if(subtitle)$
   \vskip 1em
-  {\Large \textsf{$subtitle$}}
+  {\Large $subtitle$}
   $endif$
   \vskip 2em
-  \noindent {\Large \textsf{$for(author)$$author$$sep$, $endfor$} \vskip 0.6em \textsf{$date$}}
+  \noindent {\Large $for(author)$$author$$sep$, $endfor$ \vskip 0.6em $date$}
   \vfill
 }
 $else$
 {
   \setstretch{1.4}
   \vfill
-  \noindent {\huge \textbf{\textsf{$title$}}}
+  \noindent {\huge \textbf{$title$}}
   $if(subtitle)$
   \vskip 1em
-  {\Large \textsf{$subtitle$}}
+  {\Large $subtitle$}
   $endif$
   \vskip 2em
-  \noindent {\Large \textsf{$for(author)$$author$$sep$, $endfor$}}
+  \noindent {\Large $for(author)$$author$$sep$, $endfor$}
   \vfill
 }
 $endif$
@@ -927,7 +928,7 @@ $endif$
 
 $if(titlepage-background)$
 $else$
-\textsf{$date$}
+$date$
 $endif$
 \end{flushleft}
 \end{titlepage}
