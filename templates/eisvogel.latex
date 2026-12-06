@@ -933,6 +933,46 @@ $endif$
 \end{center}
 \end{titlepage}
 \restoregeometry
+$if(cover-page)$
+\begin{titlepage}
+\newgeometry{margin=2.5cm,centering}
+\begin{center}
+\roboto
+\color{black}
+\vspace*{0.4cm}
+{\setstretch{1}\fontsize{42}{48}\selectfont\bfseries $title$\par}
+$if(subtitle)$
+\vspace{1.2em}
+{\setstretch{1}\fontsize{15}{20}\selectfont $subtitle$\par}
+$endif$
+\vspace{2.8em}
+$if(author)$
+$if(candidate-label)$$candidate-label$$else$PhD Candidate:$endif$\par
+\vspace{0.45em}
+$for(author)$$author$$sep$\\$endfor$\par
+\vspace{2em}
+$endif$
+$if(supervisor)$
+$if(supervisor-label)$$supervisor-label$$else$PhD Supervisor:$endif$\par
+\vspace{0.45em}
+$for(supervisor)$$supervisor$$sep$\\$endfor$\par
+\vspace{2em}
+$endif$
+$if(year)$
+$year$\par
+$elseif(date)$
+$date$\par
+$endif$
+$if(affiliation)$
+\vspace{2em}
+$for(affiliation)$$affiliation$$sep$\\$endfor$\par
+$endif$
+\vfill
+{\small $if(submission)$$submission$$else$A thesis submitted in fulfilment of the requirements for the degree of Doctor of Philosophy$endif$\par}
+\end{center}
+\end{titlepage}
+\restoregeometry
+$endif$
 \pagenumbering{arabic}
 $endif$
 
