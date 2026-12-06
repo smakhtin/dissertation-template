@@ -870,9 +870,9 @@ $endif$
 $if(titlepage)$
 \begin{titlepage}
 $if(titlepage-background)$
-\newgeometry{top=2cm, right=4cm, bottom=3cm, left=4cm}
+\newgeometry{top=2cm, right=1cm, bottom=3cm, left=1cm}
 $else$
-\newgeometry{margin=2.5cm,centering}
+\newgeometry{top=2.2cm,bottom=2.2cm,left=1cm,right=1cm,centering}
 $endif$
 $if(titlepage-color)$
 \definecolor{titlepage-color}{HTML}{$titlepage-color$}
@@ -897,10 +897,13 @@ $if(titlepage-background)$
   \setstretch{2}
   \vfill
   \vskip -8em
-  \noindent {\setstretch{1}\fontsize{36}{40}\selectfont \textbf{$title$}\par}
+  \noindent\begin{minipage}{\dimexpr\paperwidth-5cm\relax}
+  \centering
+  \setstretch{1}\fontsize{42}{48}\selectfont\bfseries $title$\par
+  \end{minipage}
   $if(subtitle)$
   \vskip 1em
-  {\Large $subtitle$}
+  {\setstretch{1}\Large $subtitle$\par}
   $endif$
   \vskip 2em
   \noindent {\Large $for(author)$$author$$sep$, $endfor$ \vskip 0.6em $date$}
@@ -910,10 +913,13 @@ $else$
 {
   \setstretch{1.4}
   \vfill
-  \noindent {\setstretch{1}\fontsize{36}{40}\selectfont \textbf{$title$}\par}
+  \noindent\begin{minipage}{\dimexpr\paperwidth-5cm\relax}
+  \centering
+  \setstretch{1}\fontsize{42}{48}\selectfont\bfseries $title$\par
+  \end{minipage}
   $if(subtitle)$
   \vskip 1em
-  {\Large $subtitle$}
+  {\setstretch{1}\Large $subtitle$\par}
   $endif$
   \vskip 2em
   \noindent {\Large $for(author)$$author$$sep$, $endfor$}
