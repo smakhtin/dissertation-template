@@ -6,26 +6,54 @@ rem then center-crop page height to 246 mm.
 rem Usage:
 rem   to-cmyk.bat input.pdf
 rem   to-cmyk.bat input.pdf output-cmyk.pdf
+rem   to-cmyk.bat input.pdf --remove-cover
+rem   to-cmyk.bat input.pdf output-cmyk.pdf --remove-cover
 
-if "%~1"=="" (
-  echo Usage: to-cmyk.bat input.pdf [output-cmyk.pdf]
+set "SCRIPTDIR=%~dp0"
+set "INPUT="
+set "OUTPUT="
+set "REMOVECOVER=0"
+
+:parse
+if "%~1"=="" goto parsed
+if /I "%~1"=="--remove-cover" goto flag_remove_cover
+if /I "%~1"=="-remove-cover" goto flag_remove_cover
+if /I "%~1"=="remove-cover" goto flag_remove_cover
+if /I "%~1"=="/remove-cover" goto flag_remove_cover
+if not defined INPUT (
+  set "INPUT=%~f1"
+) else if not defined OUTPUT (
+  set "OUTPUT=%~f1"
+) else (
+  echo Unexpected argument: %~1
+  exit /b 1
+)
+shift
+goto parse
+
+:flag_remove_cover
+set "REMOVECOVER=1"
+shift
+goto parse
+
+:parsed
+if not defined INPUT (
+  echo Usage: to-cmyk.bat input.pdf [output-cmyk.pdf] [--remove-cover]
   exit /b 1
 )
 
-set "INPUT=%~f1"
 if not exist "%INPUT%" (
   echo Input PDF not found:
   echo   %INPUT%
   exit /b 1
 )
 
-if "%~2"=="" (
+if not defined OUTPUT (
   for %%I in ("%INPUT%") do set "OUTPUT=%%~dpnI-cmyk.pdf"
 ) else (
-  set "OUTPUT=%~f2"
+  for %%I in ("%OUTPUT%") do set "OUTPUT=%%~fI"
 )
 
-set "SCRIPTDIR=%~dp0"
 set "PROFILE=%SCRIPTDIR%PSOcoated_v3.icc"
 set "INTENT=%SCRIPTDIR%pso-output-intent.ps"
 
@@ -58,9 +86,13 @@ if errorlevel 1 (
 
 set "PAGEW="
 set "PAGEH="
+set "PAGES="
 for /f "tokens=3,5" %%A in ('pdfinfo "%INPUT%" ^| findstr /C:"Page size"') do (
   set "PAGEW=%%A"
   set "PAGEH=%%B"
+)
+for /f "tokens=2" %%A in ('pdfinfo "%INPUT%" ^| findstr /C:"Pages:"') do (
+  set "PAGES=%%A"
 )
 
 if not defined PAGEW (
@@ -70,6 +102,22 @@ if not defined PAGEW (
 if not defined PAGEH (
   echo Could not read the PDF page size.
   exit /b 1
+)
+if not defined PAGES (
+  echo Could not read the PDF page count.
+  exit /b 1
+)
+
+set "PAGERANGE="
+set "PAGEORDER="
+if "%REMOVECOVER%"=="1" (
+  if %PAGES% LSS 3 (
+    echo The PDF has %PAGES% pages; --remove-cover needs at least 3.
+    exit /b 1
+  )
+  rem PageList avoids FirstPage destination errors from cover bookmarks.
+  set "PAGERANGE=-sPageList=3-%PAGES%"
+  set "PAGEORDER=-dModifiesPageOrder=true"
 )
 
 set "TARGETH="
@@ -89,6 +137,10 @@ if not defined TARGETH (
 echo Converting to CMYK with PSO Coated v3:
 echo   %INPUT%
 echo   %OUTPUT%
+if "%REMOVECOVER%"=="1" (
+  echo Removing the first two pages ^(cover^).
+  echo   Keeping pages 3-%PAGES%
+)
 if "%DOCROP%"=="1" (
   echo Center-cropping height to 246 mm:
   echo   %PAGEW% x %PAGEH% pts -^> %PAGEW% x %TARGETH% pts
@@ -98,9 +150,9 @@ if "%DOCROP%"=="1" (
 
 pushd "%SCRIPTDIR%"
 if "%DOCROP%"=="1" (
-  "%GS%" -dSAFER -dBATCH -dNOPAUSE -dNOCACHE -sDEVICE=pdfwrite -dCompatibilityLevel=1.6 -dPDFSETTINGS=/prepress -dEmbedAllFonts=true -dSubsetFonts=true -sProcessColorModel=DeviceCMYK -sColorConversionStrategy=CMYK -sOutputICCProfile=PSOcoated_v3.icc --permit-file-read=PSOcoated_v3.icc -dFIXEDMEDIA -dDEVICEWIDTHPOINTS=%PAGEW% -dDEVICEHEIGHTPOINTS=%TARGETH% -dModifiesPageSize=true -sOutputFile="%OUTPUT%" -c "<</PageOffset [0 -%OFFSET%]>> setpagedevice" -f pso-output-intent.ps "%INPUT%"
+  "%GS%" -dSAFER -dBATCH -dNOPAUSE -dNOCACHE -sDEVICE=pdfwrite -dCompatibilityLevel=1.6 -dPDFSETTINGS=/prepress -dEmbedAllFonts=true -dSubsetFonts=true -sProcessColorModel=DeviceCMYK -sColorConversionStrategy=CMYK -sOutputICCProfile=PSOcoated_v3.icc --permit-file-read=PSOcoated_v3.icc -dFIXEDMEDIA -dDEVICEWIDTHPOINTS=%PAGEW% -dDEVICEHEIGHTPOINTS=%TARGETH% -dModifiesPageSize=true %PAGERANGE% %PAGEORDER% -sOutputFile="%OUTPUT%" -c "<</PageOffset [0 -%OFFSET%]>> setpagedevice" -f pso-output-intent.ps "%INPUT%"
 ) else (
-  "%GS%" -dSAFER -dBATCH -dNOPAUSE -dNOCACHE -sDEVICE=pdfwrite -dCompatibilityLevel=1.6 -dPDFSETTINGS=/prepress -dEmbedAllFonts=true -dSubsetFonts=true -sProcessColorModel=DeviceCMYK -sColorConversionStrategy=CMYK -sOutputICCProfile=PSOcoated_v3.icc --permit-file-read=PSOcoated_v3.icc -sOutputFile="%OUTPUT%" pso-output-intent.ps "%INPUT%"
+  "%GS%" -dSAFER -dBATCH -dNOPAUSE -dNOCACHE -sDEVICE=pdfwrite -dCompatibilityLevel=1.6 -dPDFSETTINGS=/prepress -dEmbedAllFonts=true -dSubsetFonts=true -sProcessColorModel=DeviceCMYK -sColorConversionStrategy=CMYK -sOutputICCProfile=PSOcoated_v3.icc --permit-file-read=PSOcoated_v3.icc %PAGERANGE% %PAGEORDER% -sOutputFile="%OUTPUT%" pso-output-intent.ps "%INPUT%"
 )
 set "GSERR=%ERRORLEVEL%"
 popd
