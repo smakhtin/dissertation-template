@@ -67,6 +67,9 @@ $if(beamerarticle)$
 \usepackage{beamerarticle} % needs to be loaded first
 $endif$
 \usepackage{xcolor}
+% Pure K black for print. xcolor's default black is RGB/gray and becomes rich black after CMYK conversion.
+\definecolor{black}{cmyk}{0,0,0,1}
+\color{black}
 $if(footnotes-pretty)$
 % load footmisc in order to customize footnotes (footmisc has to be loaded before hyperref, cf. https://tex.stackexchange.com/a/169124/144087)
 \usepackage[hang,flushmargin,bottom,multiple]{footmisc}
@@ -568,7 +571,7 @@ $endif$
 %
 % captions
 %
-\definecolor{caption-color}{HTML}{000000}
+\definecolor{caption-color}{cmyk}{0,0,0,1}
 \usepackage[font={footnotesize,stretch=1.2,color=caption-color}, position=top, skip=4mm, singlelinecheck=false, justification=$if(caption-justification)$$caption-justification$$else$raggedright$endif$]{caption}
 \setcapindent{0em}
 
@@ -704,7 +707,7 @@ $if(listings)$
 \definecolor{listing-background}{HTML}{F7F7F7}
 \definecolor{listing-rule}{HTML}{B3B2B3}
 \definecolor{listing-numbers}{HTML}{B3B2B3}
-\definecolor{listing-text-color}{HTML}{000000}
+\definecolor{listing-text-color}{cmyk}{0,0,0,1}
 \definecolor{listing-keyword}{HTML}{435489}
 \definecolor{listing-keyword-2}{HTML}{1284CA} % additional keywords
 \definecolor{listing-keyword-3}{HTML}{9137CB} % additional keywords
@@ -868,6 +871,7 @@ $if(watermark)$
 $endif$
 
 \begin{document}
+\color{black}
 
 $if(titlepage)$
 \begin{titlepage}
