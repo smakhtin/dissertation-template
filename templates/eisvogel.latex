@@ -614,6 +614,8 @@ $if(book)$
 \RenewDocumentCommand{\chapter}{s o m}{%
   \IfBooleanTF{#1}{%
     \oldchapter*{#3}%
+    % Starred chapters (References) do not update the running header.
+    \IfNoValueTF{#2}{\addchapmark{#3}}{\addchapmark{#2}}%
   }{%
     \IfNoValueTF{#2}{%
       \oldchapter{#3}%
