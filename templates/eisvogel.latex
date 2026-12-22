@@ -601,7 +601,7 @@ $endif$
 %
 % heading color
 %
-\definecolor{heading-color}{RGB}{40,40,40}
+\definecolor{heading-color}{cmyk}{0,0,0,1}
 \newcommand{\headingfontfamily}{\roboto\selectfont}
 \usepackage{roboto}
 \newcommand{\chapterfontfamily}{\roboto\fontseries{l}\selectfont}
@@ -839,12 +839,14 @@ $endif$
   \ifoot*{$if(footer-left)$$footer-left$$else$$for(author)$$author$$sep$, $endfor$$endif$}
   \cfoot*{$if(footer-center)$$footer-center$$else$$endif$}
   \ofoot*{$if(footer-right)$$footer-right$$else$\thepage$endif$}
-  \addtokomafont{pageheadfoot}{\upshape}
+  \addtokomafont{pageheadfoot}{\upshape\color{black}}
 }
+\setkomafont{headsepline}{\color{black}}
+\setkomafont{footsepline}{\color{black}}
 \pagestyle{eisvogel-header-footer}
 
 $if(book)$
-\deftripstyle{ChapterStyle}{}{}{}{}{\pagemark}{}
+\deftripstyle{ChapterStyle}{}{}{}{}{\color{black}\pagemark}{}
 \renewcommand*{\chapterpagestyle}{ChapterStyle}
 $endif$
 
