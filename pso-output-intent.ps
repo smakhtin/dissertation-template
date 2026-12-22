@@ -1,0 +1,24 @@
+%!
+% Embed PSO Coated v3 as the PDF/X-4 output intent.
+% The ICC file must be readable as PSOcoated_v3.icc from the working directory.
+
+[ /GTS_PDFXVersion (PDF/X-4)
+  /Trapped /False
+/DOCINFO pdfmark
+
+[/_objdef {icc_PDFX} /type /stream /OBJ pdfmark
+[{icc_PDFX} << /N 4 >> /PUT pdfmark
+[{icc_PDFX} (PSOcoated_v3.icc) (r) file /PUT pdfmark
+
+[/_objdef {OutputIntent_PDFX} /type /dict /OBJ pdfmark
+[{OutputIntent_PDFX} <<
+  /Type /OutputIntent
+  /S /GTS_PDFX
+  /OutputCondition (PSO Coated v3)
+  /Info (PSO Coated v3)
+  /OutputConditionIdentifier (PSO Coated v3)
+  /RegistryName (http://www.color.org)
+  /DestOutputProfile {icc_PDFX}
+>> /PUT pdfmark
+
+[{Catalog} << /OutputIntents [ {OutputIntent_PDFX} ] >> /PUT pdfmark
