@@ -2,7 +2,7 @@
 """Validate a print PDF produced by to-cmyk.bat.
 
 Checks PDF/X-4, PSO Coated v3, 246 mm page height, embedded fonts,
-absence of RGB, and K-only black text (CMYK 0,0,0,1).
+absence of RGB, and K-only text (CMYK 0,0,0,K).
 """
 
 from __future__ import annotations
@@ -131,12 +131,36 @@ def image_colorspaces(data: bytes) -> Counter[str]:
     return counts
 
 
+def format_fill(fill: tuple[float, ...]) -> str:
+    values = ",".join(f"{component:.3f}" for component in fill)
+    if len(fill) == 4:
+        return f"CMYK {values}"
+    if len(fill) == 3:
+        return f"RGB {values}"
+    if len(fill) == 1:
+        return f"Gray {values}"
+    return values
+
+
 def almost_equal(a: float, b: float) -> bool:
     return abs(a - b) <= COLOR_TOLERANCE
 
 
 def is_k_black(color: tuple[float, ...]) -> bool:
     return len(color) == 4 and all(almost_equal(c, e) for c, e in zip(color, K_BLACK))
+
+
+def is_k_only(color: tuple[float, ...]) -> bool:
+    if len(color) != 4:
+        return False
+    c, m, y, k = color
+    return (
+        almost_equal(c, 0.0)
+        and almost_equal(m, 0.0)
+        and almost_equal(y, 0.0)
+        and k >= -COLOR_TOLERANCE
+        and k <= 1.0 + COLOR_TOLERANCE
+    )
 
 
 def is_rich_black(color: tuple[float, ...]) -> bool:
@@ -224,6 +248,8 @@ def sample_pages(page_count: int, scan_all: bool) -> list[int]:
     if page_count >= 10:
         pages.add(max(1, page_count // 4))
         pages.add(max(1, (3 * page_count) // 4))
+    if page_count >= 19:
+        pages.add(19)
     return sorted(p for p in pages if 1 <= p <= page_count)
 
 
@@ -265,6 +291,7 @@ def analyze_page_text(content: bytes) -> dict[str, object]:
     gray_text = 0
     rich_black_text = 0
     k_black_text = 0
+    k_gray_text = 0
     other_text = 0
 
     def as_floats(values: list[bytes]) -> tuple[float, ...] | None:
@@ -315,6 +342,8 @@ def analyze_page_text(content: bytes) -> dict[str, object]:
                         other_text += 1
                 elif is_k_black(fill):
                     k_black_text += 1
+                elif is_k_only(fill):
+                    k_gray_text += 1
                 elif is_rich_black(fill):
                     rich_black_text += 1
                 else:
@@ -334,6 +363,7 @@ def analyze_page_text(content: bytes) -> dict[str, object]:
         "gray_text": gray_text,
         "rich_black_text": rich_black_text,
         "k_black_text": k_black_text,
+        "k_gray_text": k_gray_text,
         "other_text": other_text,
         "text_fills": text_fills,
     }
@@ -346,6 +376,7 @@ def check_pages(
     report: Report,
 ) -> None:
     total_k = 0
+    total_k_gray = 0
     total_gray = 0
     total_rich = 0
     total_rgb = 0
@@ -362,6 +393,7 @@ def check_pages(
                 continue
             analysis = analyze_page_text(page_content(out.read_bytes()))
             total_k += int(analysis["k_black_text"])
+            total_k_gray += int(analysis["k_gray_text"])
             total_gray += int(analysis["gray_text"])
             total_rich += int(analysis["rich_black_text"])
             total_rgb += int(analysis["rgb_ops"])
@@ -374,20 +406,35 @@ def check_pages(
                 problems.append(f"{analysis['gray_text']} gray-black text draws")
             if analysis["rich_black_text"]:
                 problems.append(f"{analysis['rich_black_text']} rich-black text draws")
+            if analysis["other_text"]:
+                other_fills = [
+                    format_fill(fill)
+                    for fill, _count in analysis["text_fills"].most_common()
+                    if not is_k_only(fill)
+                ]
+                detail = f"{analysis['other_text']} non-K text draws"
+                if other_fills:
+                    detail += " (" + "; ".join(other_fills) + ")"
+                problems.append(detail)
             if problems:
                 report.fail(f"Page {page}: " + ", ".join(problems))
-            elif analysis["k_black_text"]:
-                report.ok(
-                    f"Page {page}: text is CMYK 0,0,0,1 "
-                    f"({analysis['k_black_text']} K-black draws)"
-                )
+            elif analysis["k_black_text"] or analysis["k_gray_text"]:
+                parts = []
+                if analysis["k_black_text"]:
+                    parts.append(f"{analysis['k_black_text']} K-black draws")
+                if analysis["k_gray_text"]:
+                    parts.append(f"{analysis['k_gray_text']} K-gray draws")
+                report.ok(f"Page {page}: text is K-only CMYK ({', '.join(parts)})")
             else:
                 report.ok(f"Page {page}: no text draws to check")
 
-    if total_k == 0 and (total_gray or total_rich or total_rgb or total_other):
+    if total_k == 0 and (total_k_gray or total_gray or total_rich or total_rgb or total_other):
         report.fail("No K-only black text was found on the inspected pages")
     elif total_k:
-        report.ok(f"Inspected pages contain {total_k} K-only black text draws")
+        report.ok(
+            f"Inspected pages contain {total_k} K-black text draws"
+            + (f" and {total_k_gray} K-gray text draws" if total_k_gray else "")
+        )
 
 
 def main() -> int:

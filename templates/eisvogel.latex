@@ -69,6 +69,7 @@ $endif$
 \usepackage{xcolor}
 % Pure K black for print. xcolor's default black is RGB/gray and becomes rich black after CMYK conversion.
 \definecolor{black}{cmyk}{0,0,0,1}
+\definecolor{white}{cmyk}{0,0,0,0}
 \color{black}
 $if(footnotes-pretty)$
 % load footmisc in order to customize footnotes (footmisc has to be loaded before hyperref, cf. https://tex.stackexchange.com/a/169124/144087)
@@ -483,10 +484,10 @@ $endif$
 $if(verbatim-in-note)$
 \VerbatimFootnotes % allow verbatim text in footnotes
 $endif$
-\definecolor{default-linkcolor}{HTML}{A50000}
-\definecolor{default-filecolor}{HTML}{A50000}
-\definecolor{default-citecolor}{HTML}{4077C0}
-\definecolor{default-urlcolor}{HTML}{4077C0}
+\definecolor{default-linkcolor}{cmyk}{0,1,1,0.35}
+\definecolor{default-filecolor}{cmyk}{0,1,1,0.35}
+\definecolor{default-citecolor}{cmyk}{0.67,0.38,0,0.25}
+\definecolor{default-urlcolor}{cmyk}{0.67,0.38,0,0.25}
 
 \hypersetup{
 $if(title-meta)$
@@ -578,8 +579,8 @@ $endif$
 %
 % blockquote
 %
-\definecolor{blockquote-border}{RGB}{221,221,221}
-\definecolor{blockquote-text}{RGB}{119,119,119}
+\definecolor{blockquote-border}{cmyk}{0,0,0,0.13}
+\definecolor{blockquote-text}{cmyk}{0,0,0,0.55}
 \usepackage{mdframed}
 \newmdenv[rightline=false,bottomline=false,topline=false,linewidth=3pt,linecolor=blockquote-border,skipabove=\parskip]{customblockquote}
 \renewenvironment{quote}{\begin{customblockquote}\list{}{\rightmargin=0em\leftmargin=0em}%
@@ -662,8 +663,8 @@ $endif$
 %
 $if(tables)$
 
-\definecolor{table-row-color}{HTML}{F5F5F5}
-\definecolor{table-rule-color}{HTML}{999999}
+\definecolor{table-row-color}{cmyk}{0,0,0,0.04}
+\definecolor{table-rule-color}{cmyk}{0,0,0,0.40}
 
 %\arrayrulecolor{black!40}
 \arrayrulecolor{table-rule-color}     % color of \toprule, \midrule, \bottomrule
@@ -704,16 +705,16 @@ $if(listings)$
 %
 % general listing colors
 %
-\definecolor{listing-background}{HTML}{F7F7F7}
-\definecolor{listing-rule}{HTML}{B3B2B3}
-\definecolor{listing-numbers}{HTML}{B3B2B3}
+\definecolor{listing-background}{cmyk}{0,0,0,0.03}
+\definecolor{listing-rule}{cmyk}{0,0,0,0.30}
+\definecolor{listing-numbers}{cmyk}{0,0,0,0.30}
 \definecolor{listing-text-color}{cmyk}{0,0,0,1}
-\definecolor{listing-keyword}{HTML}{435489}
-\definecolor{listing-keyword-2}{HTML}{1284CA} % additional keywords
-\definecolor{listing-keyword-3}{HTML}{9137CB} % additional keywords
-\definecolor{listing-identifier}{HTML}{435489}
-\definecolor{listing-string}{HTML}{00999A}
-\definecolor{listing-comment}{HTML}{8E8E8E}
+\definecolor{listing-keyword}{cmyk}{0.51,0.39,0,0.46}
+\definecolor{listing-keyword-2}{cmyk}{0.91,0.35,0,0.21} % additional keywords
+\definecolor{listing-keyword-3}{cmyk}{0.29,0.73,0,0.20} % additional keywords
+\definecolor{listing-identifier}{cmyk}{0.51,0.39,0,0.46}
+\definecolor{listing-string}{cmyk}{1,0.01,0,0.40}
+\definecolor{listing-comment}{cmyk}{0,0,0,0.44}
 
 \lstdefinestyle{eisvogel_listing_style}{
   language         = java,
@@ -889,13 +890,23 @@ $endif$
 $if(titlepage-background)$
 \tikz[remember picture,overlay] \node[inner sep=0pt] at (current page.center){\includegraphics[width=\paperwidth,height=\paperheight]{$titlepage-background$}};
 $endif$
-\newcommand{\colorRule}[3][black]{\textcolor[HTML]{#1}{\rule{#2}{#3}}}
+$if(titlepage-text-color)$
+\definecolor{titlepage-text-color}{HTML}{$titlepage-text-color$}
+$else$
+\definecolor{titlepage-text-color}{cmyk}{0,0,0,0.63}
+$endif$
+$if(titlepage-rule-color)$
+\definecolor{titlepage-rule-color}{HTML}{$titlepage-rule-color$}
+$else$
+\definecolor{titlepage-rule-color}{cmyk}{0.51,0.38,0,0.47}
+$endif$
+\newcommand{\colorRule}[3][black]{\textcolor{#1}{\rule{#2}{#3}}}
 \begin{center}
 \roboto
 \noindent
 \\[-1em]
-\color[HTML]{$if(titlepage-text-color)$$titlepage-text-color$$else$5F5F5F$endif$}
-\makebox[\linewidth][c]{\colorRule[$if(titlepage-rule-color)$$titlepage-rule-color$$else$435488$endif$]{\textwidth}{$if(titlepage-rule-height)$$titlepage-rule-height$$else$4$endif$pt}}
+\color{titlepage-text-color}
+\makebox[\linewidth][c]{\colorRule[titlepage-rule-color]{\textwidth}{$if(titlepage-rule-height)$$titlepage-rule-height$$else$4$endif$pt}}
 \par
 \noindent
 
