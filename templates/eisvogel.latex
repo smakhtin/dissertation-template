@@ -996,7 +996,7 @@ $for(author)$$author$$sep$\\$endfor$\par
 \vspace{2em}
 $endif$
 $if(supervisor)$
-$if(supervisor-label)$$supervisor-label$$else$PhD Supervisor:$endif$\par
+$if(supervisor-label)$$supervisor-label$$else$PhD Supervisors:$endif$\par
 \vspace{0.45em}
 $for(supervisor)$$supervisor$$sep$\\$endfor$\par
 \vspace{2em}
