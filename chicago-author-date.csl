@@ -1257,6 +1257,35 @@
       </else>
     </choose>
   </macro>
+  <macro name="title-untyped-web-bib">
+    <!-- Better BibTeX exports Zotero webpages and blog posts as @misc.
+         Pandoc then leaves the CSL type empty, and Chicago would italicize
+         those titles like books. Quote standalone webpage titles instead. -->
+    <choose>
+      <if variable="URL publisher">
+        <text font-style="italic" text-case="title" variable="title"/>
+      </if>
+      <else-if variable="URL">
+        <text quotes="true" text-case="title" variable="title"/>
+      </else-if>
+      <else>
+        <text font-style="italic" text-case="title" variable="title"/>
+      </else>
+    </choose>
+  </macro>
+  <macro name="title-untyped-web-short">
+    <choose>
+      <if variable="URL publisher">
+        <text font-style="italic" form="short" text-case="title" variable="title"/>
+      </if>
+      <else-if variable="URL">
+        <text form="short" quotes="true" text-case="title" variable="title"/>
+      </else-if>
+      <else>
+        <text font-style="italic" form="short" text-case="title" variable="title"/>
+      </else>
+    </choose>
+  </macro>
   <macro name="title-primary">
     <choose>
       <if type="patent">
@@ -1300,6 +1329,9 @@
         <!-- Container-like but not necessarily with `container-title` -->
         <!-- Quotes, title case -->
         <text quotes="true" text-case="title" variable="title"/>
+      </else-if>
+      <else-if match="none" type="article article-journal article-magazine article-newspaper bill book broadcast chapter classic collection dataset document entry entry-dictionary entry-encyclopedia event figure graphic hearing interview legal_case legislation manuscript map motion_picture musical_score pamphlet paper-conference patent performance periodical personal_communication post post-weblog regulation report review review-book software song speech standard thesis treaty webpage">
+        <text macro="title-untyped-web-bib"/>
       </else-if>
       <else>
         <!-- Italicized, title case (default) -->
@@ -1350,6 +1382,9 @@
         <!-- Container-like but not necessarily with `container-title` -->
         <!-- Quotes, title case -->
         <text form="short" quotes="true" text-case="title" variable="title"/>
+      </else-if>
+      <else-if match="none" type="article article-journal article-magazine article-newspaper bill book broadcast chapter classic collection dataset document entry entry-dictionary entry-encyclopedia event figure graphic hearing interview legal_case legislation manuscript map motion_picture musical_score pamphlet paper-conference patent performance periodical personal_communication post post-weblog regulation report review review-book software song speech standard thesis treaty webpage">
+        <text macro="title-untyped-web-short"/>
       </else-if>
       <else>
         <!-- Italicized, title case (default) -->

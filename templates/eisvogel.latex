@@ -1011,7 +1011,7 @@ $if(affiliation)$
 $for(affiliation)$$affiliation$$sep$\\$endfor$\par
 $endif$
 \vfill
-{\small $if(submission)$$submission$$else$A thesis submitted in fulfilment of the requirements for the degree of Doctor of Philosophy$endif$\par}
+{\small $if(submission)$$submission$$else$A thesis submitted in fulfilment of the requirements for the degree of Doctor of Philosophy.$endif$\par}
 \end{center}
 \end{titlepage}
 \restoregeometry
