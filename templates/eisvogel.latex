@@ -519,6 +519,21 @@ $endif$
 $endif$
   breaklinks=true,
   pdfcreator={LaTeX via pandoc with the Eisvogel template}}
+% Footnote numbers in the note body were a superscript of footnotesize (~5.98 pt).
+% footnotebackref rebuilds that mark inside \@makefntext, so enlarge it there.
+% 7 pt stays above the 6 pt print minimum after font scaling.
+\makeatletter
+\AtBeginDocument{%
+  \let\eisvogel@makefntext\@makefntext
+  \long\def\@makefntext#1{%
+    \begingroup
+    \renewcommand\textsuperscript[1]{%
+      {\normalfont\fontsize{7}{8.4}\selectfont##1}}%
+    \eisvogel@makefntext{#1}%
+    \endgroup
+  }%
+}
+\makeatother
 $if(pdf-trailer-id)$
 
 \pdftrailerid{}
