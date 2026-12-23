@@ -2,12 +2,14 @@
 """Validate a print PDF produced by to-cmyk.bat.
 
 Checks PDF/X-4, PSO Coated v3, 246 mm page height, embedded fonts,
-absence of RGB, and K-only text (CMYK 0,0,0,K).
+absence of RGB, K-only text (CMYK 0,0,0,K), minimum type size, and
+minimum line weight.
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import re
 import shutil
@@ -22,6 +24,10 @@ TARGET_HEIGHT_MM = 246.0
 HEIGHT_TOLERANCE_MM = 0.2
 K_BLACK = (0.0, 0.0, 0.0, 1.0)
 COLOR_TOLERANCE = 0.002
+MIN_FONT_PT = 6.0
+MIN_STROKE_PT = 0.25
+SIZE_TOLERANCE_PT = 0.01
+IDENT_MATRIX = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
 STREAM_RE = re.compile(rb"stream\r?\n(.*?)\r?\nendstream", re.S)
 TOKEN_RE = re.compile(
@@ -30,6 +36,15 @@ TOKEN_RE = re.compile(
     rb"\((?:\\.|[^\\)])*\)|"
     rb"\[(?:\\.|[^\]])*\]|"
     rb"[A-Za-z*]+|"
+    rb"."
+)
+SIZE_TOKEN_RE = re.compile(
+    rb"/[A-Za-z0-9._+-]+|"
+    rb"[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?|"
+    rb"\((?:\\.|[^\\)])*\)|"
+    rb"<(?:[0-9A-Fa-f\s]*)>|"
+    rb"\[(?:\\.|[^\]])*\]|"
+    rb"[A-Za-z*'\"]+|"
     rb"."
 )
 
@@ -437,6 +452,516 @@ def check_pages(
         )
 
 
+def mat_mul(m1: tuple[float, ...], m2: tuple[float, ...]) -> tuple[float, ...]:
+    a1, b1, c1, d1, e1, f1 = m1
+    a2, b2, c2, d2, e2, f2 = m2
+    return (
+        a1 * a2 + b1 * c2,
+        a1 * b2 + b1 * d2,
+        c1 * a2 + d1 * c2,
+        c1 * b2 + d1 * d2,
+        e1 * a2 + f1 * c2 + e2,
+        e1 * b2 + f1 * d2 + f2,
+    )
+
+
+def vec_len(x: float, y: float) -> float:
+    return math.hypot(x, y)
+
+
+def min_scale(ctm: tuple[float, ...]) -> float:
+    a, b, c, d, _, _ = ctm
+    trace = a * a + b * b + c * c + d * d
+    det = a * d - b * c
+    disc = max(0.0, trace * trace - 4.0 * det * det)
+    smaller = 0.5 * (trace - math.sqrt(disc))
+    return math.sqrt(max(0.0, smaller))
+
+
+def dict_get(blob: bytes, key: bytes) -> bytes | None:
+    match = re.search(
+        rb"/"
+        + key
+        + rb"\s*(\[[^\]]*\]|<<.*?>>|\d+\s+0\s+R|/[A-Za-z0-9._]+|\([^)]*\)|[-+]?\d*\.?\d+)",
+        blob,
+        re.S,
+    )
+    return match.group(1) if match else None
+
+
+def parse_ref_list(blob: bytes) -> list[int]:
+    return [int(num) for num in re.findall(rb"(\d+)\s+0\s+R", blob)]
+
+
+class PdfFile:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.data = path.read_bytes()
+        self.offsets: dict[int, int] = {}
+        self.compressed: dict[int, tuple[int, int]] = {}
+        self.trailer = b""
+        self._read_xref()
+
+    def _read_xref(self) -> None:
+        start = self.data.rfind(b"startxref")
+        if start < 0:
+            raise RuntimeError("startxref not found")
+        pos = int(self.data[start + 9 :].split()[0])
+        seen: set[int] = set()
+        while pos and pos not in seen:
+            seen.add(pos)
+            if self.data[pos : pos + 4] == b"xref":
+                pos = self._read_table_xref(pos)
+            else:
+                pos = self._read_stream_xref(pos)
+
+    def _read_table_xref(self, pos: int) -> int:
+        cursor = pos + 4
+        while True:
+            while cursor < len(self.data) and self.data[cursor] in b" \t\r\n":
+                cursor += 1
+            if self.data[cursor : cursor + 7] == b"trailer":
+                break
+            header = self.data[cursor : cursor + 32].splitlines()[0]
+            start_obj, count = [int(part) for part in header.split()[:2]]
+            cursor = self.data.find(b"\n", cursor) + 1
+            for index in range(count):
+                line = self.data[cursor : cursor + 20]
+                cursor += 20
+                if line[17:18] == b"n":
+                    self.offsets[start_obj + index] = int(line[:10])
+        trailer_start = self.data.find(b"<<", cursor)
+        trailer_end = self.data.find(b">>", trailer_start)
+        trailer = self.data[trailer_start : trailer_end + 2]
+        self.trailer = trailer
+        prev = re.search(rb"/Prev\s+(\d+)", trailer)
+        return int(prev.group(1)) if prev else 0
+
+    def _read_stream_xref(self, pos: int) -> int:
+        raw = self.obj_at(pos)
+        decoded = self._decode_stream_bytes(raw)
+        if decoded is None:
+            raise RuntimeError(f"Could not decode xref stream at {pos}")
+        widths = [
+            int(part)
+            for part in re.search(rb"/W\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s*\]", raw).groups()
+        ]
+        index_blob = re.search(rb"/Index\s*\[(.*?)\]", raw, re.S)
+        if index_blob:
+            index_nums = [int(part) for part in re.findall(rb"\d+", index_blob.group(1))]
+            pairs = list(zip(index_nums[0::2], index_nums[1::2]))
+        else:
+            size = int(re.search(rb"/Size\s+(\d+)", raw).group(1))
+            pairs = [(0, size)]
+        cursor = 0
+        entry_len = sum(widths)
+        for start_obj, count in pairs:
+            for index in range(count):
+                entry = decoded[cursor : cursor + entry_len]
+                cursor += entry_len
+                fields = []
+                offset = 0
+                for width in widths:
+                    fields.append(int.from_bytes(entry[offset : offset + width], "big") if width else 0)
+                    offset += width
+                kind = fields[0] if widths[0] else 1
+                obj_num = start_obj + index
+                if kind == 1 and obj_num not in self.offsets and obj_num not in self.compressed:
+                    self.offsets[obj_num] = fields[1]
+                elif kind == 2 and obj_num not in self.offsets and obj_num not in self.compressed:
+                    self.compressed[obj_num] = (fields[1], fields[2])
+        if not self.trailer:
+            self.trailer = raw.split(b"stream")[0]
+        prev = re.search(rb"/Prev\s+(\d+)", raw)
+        return int(prev.group(1)) if prev else 0
+
+    def obj_at(self, pos: int) -> bytes:
+        header_end = self.data.find(b"stream", pos)
+        next_endobj = self.data.find(b"endobj", pos)
+        if header_end != -1 and (next_endobj == -1 or header_end < next_endobj):
+            header = self.data[pos:header_end]
+            length = self._stream_length(header)
+            data_start = header_end + 6
+            if self.data[data_start : data_start + 2] == b"\r\n":
+                data_start += 2
+            elif self.data[data_start : data_start + 1] in (b"\n", b"\r"):
+                data_start += 1
+            if length is None:
+                end = self.data.find(b"endobj", data_start)
+            else:
+                end = self.data.find(b"endobj", data_start + length)
+            return self.data[pos:end]
+        return self.data[pos:next_endobj]
+
+    def _stream_length(self, header: bytes) -> int | None:
+        indirect = re.search(rb"/Length\s+(\d+)\s+0\s+R", header)
+        if indirect:
+            length_raw = self.obj(int(indirect.group(1)))
+            match = re.search(rb"(\d+)", length_raw.split(b"obj")[-1])
+            return int(match.group(1)) if match else None
+        direct = re.search(rb"/Length\s+(\d+)", header)
+        return int(direct.group(1)) if direct else None
+
+    def _decode_stream_bytes(self, raw: bytes) -> bytes | None:
+        match = re.search(rb"stream\r?\n", raw)
+        if not match:
+            return None
+        start = match.end()
+        header = raw.split(b"stream")[0]
+        length = self._stream_length(header)
+        if length is None:
+            end = raw.find(b"endstream", start)
+            payload = raw[start:end]
+            if payload.endswith(b"\r\n"):
+                payload = payload[:-2]
+            elif payload.endswith((b"\n", b"\r")):
+                payload = payload[:-1]
+        else:
+            payload = raw[start : start + length]
+        if b"/FlateDecode" in header:
+            payload = zlib.decompress(payload)
+        predictor = re.search(rb"/Predictor\s+(\d+)", header)
+        if predictor and int(predictor.group(1)) >= 10:
+            columns = int(re.search(rb"/Columns\s+(\d+)", header).group(1))
+            payload = self._png_unpredict(payload, columns)
+        return payload
+
+    def _png_unpredict(self, data: bytes, columns: int) -> bytes:
+        rows = []
+        prev = bytearray(columns)
+        index = 0
+        while index < len(data):
+            filt = data[index]
+            index += 1
+            row = bytearray(data[index : index + columns])
+            index += columns
+            if filt == 1:
+                for col in range(columns):
+                    left = row[col - 1] if col else 0
+                    row[col] = (row[col] + left) & 255
+            elif filt == 2:
+                for col in range(columns):
+                    row[col] = (row[col] + prev[col]) & 255
+            elif filt == 3:
+                for col in range(columns):
+                    left = row[col - 1] if col else 0
+                    row[col] = (row[col] + ((left + prev[col]) // 2)) & 255
+            elif filt == 4:
+                for col in range(columns):
+                    left = row[col - 1] if col else 0
+                    up = prev[col]
+                    up_left = prev[col - 1] if col else 0
+                    estimate = left + up - up_left
+                    dist_left = abs(estimate - left)
+                    dist_up = abs(estimate - up)
+                    dist_up_left = abs(estimate - up_left)
+                    if dist_left <= dist_up and dist_left <= dist_up_left:
+                        predictor = left
+                    elif dist_up <= dist_up_left:
+                        predictor = up
+                    else:
+                        predictor = up_left
+                    row[col] = (row[col] + predictor) & 255
+            rows.append(bytes(row))
+            prev = row
+        return b"".join(rows)
+
+    def obj(self, num: int) -> bytes:
+        if num in self.compressed:
+            return self._compressed_obj(num)
+        return self.obj_at(self.offsets[num])
+
+    def _compressed_obj(self, num: int) -> bytes:
+        stream_num, index = self.compressed[num]
+        raw = self.obj(stream_num)
+        decoded = self.stream_of(raw)
+        if decoded is None:
+            raise RuntimeError(f"Could not decode object stream {stream_num}")
+        count = int(re.search(rb"/N\s+(\d+)", raw).group(1))
+        first = int(re.search(rb"/First\s+(\d+)", raw).group(1))
+        pairs = [int(part) for part in re.findall(rb"\d+", decoded[:first])]
+        offsets = pairs[1::2]
+        start = first + offsets[index]
+        end = first + offsets[index + 1] if index + 1 < count else len(decoded)
+        return decoded[start:end]
+
+    def stream_of(self, raw: bytes) -> bytes | None:
+        return self._decode_stream_bytes(raw)
+
+    def resolve(self, token: bytes) -> bytes:
+        token = token.strip()
+        match = re.fullmatch(rb"(\d+)\s+0\s+R", token)
+        if match:
+            return self.obj(int(match.group(1)))
+        return token
+
+
+def page_objects(pdf: PdfFile) -> list[int]:
+    trailer = pdf.trailer or pdf.data[pdf.data.rfind(b"trailer") :]
+    root_ref = dict_get(trailer, b"Root")
+    if not root_ref:
+        raise RuntimeError("Root not found")
+    pages: list[int] = []
+
+    def walk(ref: bytes, inherited_resources: bytes | None = None) -> None:
+        obj = pdf.resolve(ref)
+        kind = dict_get(obj, b"Type")
+        resources = dict_get(obj, b"Resources") or inherited_resources
+        if kind == b"/Pages":
+            kids = dict_get(obj, b"Kids") or b""
+            for kid in parse_ref_list(kids):
+                walk(f"{kid} 0 R".encode(), resources)
+        elif kind == b"/Page":
+            match = re.match(rb"(\d+)\s+0\s+R", ref.strip())
+            if match:
+                pages.append(int(match.group(1)))
+
+    pages_ref = dict_get(pdf.resolve(root_ref), b"Pages")
+    if not pages_ref:
+        raise RuntimeError("Pages tree not found")
+    walk(pages_ref)
+    return pages
+
+
+def page_resources(pdf: PdfFile, page: bytes) -> bytes:
+    resources = dict_get(page, b"Resources")
+    if resources:
+        return pdf.resolve(resources)
+    parent = dict_get(page, b"Parent")
+    while parent:
+        parent_obj = pdf.resolve(parent)
+        resources = dict_get(parent_obj, b"Resources")
+        if resources:
+            return pdf.resolve(resources)
+        parent = dict_get(parent_obj, b"Parent")
+    return b""
+
+
+def page_content_bytes(pdf: PdfFile, page: bytes) -> bytes:
+    contents = dict_get(page, b"Contents")
+    if not contents:
+        return b""
+    streams: list[bytes] = []
+    if contents.startswith(b"["):
+        refs = parse_ref_list(contents)
+    elif contents.endswith(b"R"):
+        refs = parse_ref_list(contents)
+    else:
+        return b""
+    for ref in refs:
+        stream = pdf.stream_of(pdf.obj(ref))
+        if stream:
+            streams.append(stream)
+    return b"\n".join(streams)
+
+
+class SizeScan:
+    def __init__(self) -> None:
+        self.font_sizes: Counter[float] = Counter()
+        self.stroke_widths: Counter[float] = Counter()
+        self.small_fonts: list[tuple[int, float]] = []
+        self.thin_strokes: list[tuple[int, float]] = []
+        self.hairlines: list[int] = []
+        self.thin_fills: list[tuple[int, float]] = []
+
+
+def analyze_size_content(
+    pdf: PdfFile,
+    content: bytes,
+    resources: bytes,
+    page_no: int,
+    scan: SizeScan,
+    inherited_ctm: tuple[float, ...] = IDENT_MATRIX,
+    seen_forms: set[int] | None = None,
+) -> None:
+    if seen_forms is None:
+        seen_forms = set()
+    tokens = [token for token in SIZE_TOKEN_RE.findall(content) if token.strip()]
+    stack: list[float | bytes | tuple] = []
+    gstack: list[tuple] = []
+    ctm = inherited_ctm
+    line_width = 1.0
+    font_size = 0.0
+    text_matrix = IDENT_MATRIX
+    text_line_matrix = IDENT_MATRIX
+
+    def as_float(token: bytes) -> float | None:
+        try:
+            return float(token)
+        except ValueError:
+            return None
+
+    for token in tokens:
+        number = as_float(token)
+        if number is not None or token.startswith((b"/", b"(", b"<", b"[")):
+            stack.append(number if number is not None else token)
+            continue
+        if token == b"q":
+            gstack.append((ctm, line_width, font_size, text_matrix, text_line_matrix))
+        elif token == b"Q" and gstack:
+            ctm, line_width, font_size, text_matrix, text_line_matrix = gstack.pop()
+        elif token == b"cm" and len(stack) >= 6:
+            nums = [float(stack.pop()) for _ in range(6)][::-1]
+            ctm = mat_mul(tuple(nums), ctm)
+        elif token == b"w" and stack:
+            line_width = float(stack.pop())
+        elif token == b"BT":
+            text_matrix = IDENT_MATRIX
+            text_line_matrix = IDENT_MATRIX
+        elif token == b"Tf" and len(stack) >= 2:
+            font_size = float(stack.pop())
+            stack.pop()
+        elif token == b"Tm" and len(stack) >= 6:
+            nums = [float(stack.pop()) for _ in range(6)][::-1]
+            text_matrix = tuple(nums)
+            text_line_matrix = tuple(nums)
+        elif token in {b"Td", b"TD"} and len(stack) >= 2:
+            ty = float(stack.pop())
+            tx = float(stack.pop())
+            text_line_matrix = mat_mul((1, 0, 0, 1, tx, ty), text_line_matrix)
+            text_matrix = text_line_matrix
+        elif token in {b"Tj", b"'", b'"', b"TJ"}:
+            if font_size:
+                rendered = mat_mul(text_matrix, ctm)
+                size = font_size * vec_len(rendered[2], rendered[3])
+                rounded = round(size, 2)
+                scan.font_sizes[rounded] += 1
+                if size + SIZE_TOLERANCE_PT < MIN_FONT_PT:
+                    scan.small_fonts.append((page_no, round(size, 3)))
+            stack.clear()
+        elif token in {b"S", b"s", b"B", b"B*", b"b", b"b*"}:
+            width = line_width * min_scale(ctm)
+            scan.stroke_widths[round(width, 3)] += 1
+            if line_width == 0:
+                scan.hairlines.append(page_no)
+            elif width + SIZE_TOLERANCE_PT < MIN_STROKE_PT:
+                scan.thin_strokes.append((page_no, round(width, 4)))
+        elif token == b"re" and len(stack) >= 4:
+            height = float(stack.pop())
+            width = float(stack.pop())
+            stack.pop()
+            stack.pop()
+            stack.append(("rect", width, height))
+        elif token in {b"f", b"f*", b"F"}:
+            for item in stack:
+                if isinstance(item, tuple) and item and item[0] == "rect":
+                    _, rect_w, rect_h = item
+                    scale_x = vec_len(ctm[0], ctm[1])
+                    scale_y = vec_len(ctm[2], ctm[3])
+                    thickness = min(abs(rect_w) * scale_x, abs(rect_h) * scale_y)
+                    length = max(abs(rect_w) * scale_x, abs(rect_h) * scale_y)
+                    if length >= 8 and 0 < thickness + SIZE_TOLERANCE_PT < MIN_STROKE_PT:
+                        scan.thin_fills.append((page_no, round(thickness, 4)))
+            stack.clear()
+        elif token == b"Do" and stack:
+            name = stack.pop()
+            if isinstance(name, bytes) and name.startswith(b"/"):
+                xobjects = dict_get(resources, b"XObject")
+                if xobjects:
+                    xobj_dict = pdf.resolve(xobjects) if xobjects.endswith(b"R") else xobjects
+                    ref = dict_get(xobj_dict, name[1:])
+                    if ref and ref.endswith(b"R"):
+                        form_num = int(ref.split()[0])
+                        form = pdf.obj(form_num)
+                        if b"/Subtype /Form" in form or b"/Subtype/Form" in form:
+                            if form_num not in seen_forms:
+                                seen_forms.add(form_num)
+                                form_stream = pdf.stream_of(form)
+                                form_res = dict_get(form, b"Resources")
+                                form_res_obj = pdf.resolve(form_res) if form_res else resources
+                                matrix_blob = dict_get(form, b"Matrix")
+                                form_ctm = ctm
+                                if matrix_blob and matrix_blob.startswith(b"["):
+                                    nums = [
+                                        float(part)
+                                        for part in re.findall(rb"[-+]?\d*\.?\d+", matrix_blob)
+                                    ]
+                                    if len(nums) == 6:
+                                        form_ctm = mat_mul(tuple(nums), ctm)
+                                if form_stream:
+                                    analyze_size_content(
+                                        pdf,
+                                        form_stream,
+                                        form_res_obj,
+                                        page_no,
+                                        scan,
+                                        form_ctm,
+                                        seen_forms,
+                                    )
+        elif token[:1].isalpha() and token not in {b"m", b"l", b"c", b"v", b"y", b"h", b"re"}:
+            stack.clear()
+
+
+def check_type_and_lines(pdf_path: Path, report: Report) -> None:
+    try:
+        pdf = PdfFile(pdf_path)
+        pages = page_objects(pdf)
+    except Exception as exc:
+        report.fail(f"Could not inspect font sizes and line weights: {exc}")
+        return
+
+    scan = SizeScan()
+    for index, page_num in enumerate(pages, start=1):
+        page = pdf.obj(page_num)
+        analyze_size_content(
+            pdf,
+            page_content_bytes(pdf, page),
+            page_resources(pdf, page),
+            index,
+            scan,
+        )
+
+    if not scan.font_sizes:
+        report.warn("No text draws found while checking minimum font size")
+    else:
+        smallest_font = min(scan.font_sizes)
+        if scan.small_fonts:
+            pages_hit = sorted({page for page, _size in scan.small_fonts})
+            preview = ", ".join(str(page) for page in pages_hit[:12])
+            extra = "" if len(pages_hit) <= 12 else ", ..."
+            report.fail(
+                f"Font size {smallest_font:.2f} pt is below {MIN_FONT_PT:.0f} pt "
+                f"on pages {preview}{extra}"
+            )
+        else:
+            report.ok(
+                f"Smallest font is {smallest_font:.2f} pt "
+                f"(minimum {MIN_FONT_PT:.0f} pt)"
+            )
+
+    if scan.hairlines:
+        pages_hit = sorted(set(scan.hairlines))
+        preview = ", ".join(str(page) for page in pages_hit[:12])
+        extra = "" if len(pages_hit) <= 12 else ", ..."
+        report.fail(f"Hairline strokes found on pages {preview}{extra}")
+    if scan.thin_strokes:
+        smallest = min(width for _page, width in scan.thin_strokes)
+        pages_hit = sorted({page for page, _width in scan.thin_strokes})
+        preview = ", ".join(str(page) for page in pages_hit[:12])
+        extra = "" if len(pages_hit) <= 12 else ", ..."
+        report.fail(
+            f"Line weight {smallest:.3f} pt is below {MIN_STROKE_PT:.2f} pt "
+            f"on pages {preview}{extra}"
+        )
+    if scan.thin_fills:
+        smallest = min(width for _page, width in scan.thin_fills)
+        pages_hit = sorted({page for page, _width in scan.thin_fills})
+        preview = ", ".join(str(page) for page in pages_hit[:12])
+        extra = "" if len(pages_hit) <= 12 else ", ..."
+        report.fail(
+            f"Filled rule {smallest:.3f} pt is below {MIN_STROKE_PT:.2f} pt "
+            f"on pages {preview}{extra}"
+        )
+    if scan.stroke_widths and not scan.hairlines and not scan.thin_strokes and not scan.thin_fills:
+        smallest_stroke = min(scan.stroke_widths)
+        report.ok(
+            f"Smallest line weight is {smallest_stroke:.3f} pt "
+            f"(minimum {MIN_STROKE_PT:.2f} pt)"
+        )
+    elif not scan.stroke_widths and not scan.thin_fills and not scan.hairlines:
+        report.warn("No stroked lines found while checking minimum line weight")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Validate a CMYK print PDF from to-cmyk.bat"
@@ -513,6 +1038,8 @@ def main() -> int:
 
     check_fonts(pdffonts, pdf_path, report)
     scan_document(pdf_path.read_bytes(), report)
+    print("Checking font sizes and line weights on all pages")
+    check_type_and_lines(pdf_path, report)
 
     pages = sample_pages(page_count, args.all)
     print("Inspecting pages: " + ", ".join(str(p) for p in pages))
