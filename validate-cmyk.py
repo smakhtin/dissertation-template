@@ -2,8 +2,8 @@
 """Validate a print PDF produced by to-cmyk.bat.
 
 Checks PDF/X-4, PSO Coated v3, 246 mm page height, embedded fonts,
-absence of RGB, K-only text (CMYK 0,0,0,K), minimum type size, and
-minimum line weight.
+absence of RGB, K-only text (CMYK 0,0,0,K), minimum type size,
+minimum line weight, and 300 DPI images.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ K_BLACK = (0.0, 0.0, 0.0, 1.0)
 COLOR_TOLERANCE = 0.002
 MIN_FONT_PT = 6.0
 MIN_STROKE_PT = 0.25
+MIN_IMAGE_DPI = 300
 SIZE_TOLERANCE_PT = 0.01
 IDENT_MATRIX = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
@@ -892,6 +893,60 @@ def analyze_size_content(
             stack.clear()
 
 
+def parse_pdfimages_list(text: str) -> list[tuple[int, str, int, int]]:
+    images: list[tuple[int, str, int, int]] = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 14 or not parts[0].isdigit():
+            continue
+        try:
+            page = int(parts[0])
+            kind = parts[2]
+            x_ppi = int(parts[-4])
+            y_ppi = int(parts[-3])
+        except ValueError:
+            continue
+        images.append((page, kind, x_ppi, y_ppi))
+    return images
+
+
+def check_image_dpi(pdfimages: str, pdf_path: Path, report: Report) -> None:
+    result = run([pdfimages, "-list", str(pdf_path)])
+    if result.returncode != 0:
+        report.fail(
+            f"pdfimages failed: {result.stderr.strip() or result.stdout.strip()}"
+        )
+        return
+
+    images = parse_pdfimages_list(result.stdout)
+    if not images:
+        report.warn("No images found while checking 300 DPI")
+        return
+
+    low: list[tuple[int, str, int]] = []
+    lowest = None
+    for page, kind, x_ppi, y_ppi in images:
+        dpi = min(x_ppi, y_ppi)
+        lowest = dpi if lowest is None else min(lowest, dpi)
+        if dpi < MIN_IMAGE_DPI:
+            low.append((page, kind, dpi))
+
+    if low:
+        pages_hit = sorted({page for page, _kind, _dpi in low})
+        preview = ", ".join(str(page) for page in pages_hit[:12])
+        extra = "" if len(pages_hit) <= 12 else ", ..."
+        report.fail(
+            f"Image resolution {lowest} DPI is below {MIN_IMAGE_DPI} DPI "
+            f"on pages {preview}{extra}"
+        )
+        return
+
+    report.ok(
+        f"Lowest image resolution is {lowest} DPI "
+        f"(minimum {MIN_IMAGE_DPI} DPI, {len(images)} images)"
+    )
+
+
 def check_type_and_lines(pdf_path: Path, report: Report) -> None:
     try:
         pdf = PdfFile(pdf_path)
@@ -984,6 +1039,7 @@ def main() -> int:
 
     pdfinfo = find_tool("pdfinfo")
     pdffonts = find_tool("pdffonts")
+    pdfimages = find_tool("pdfimages")
     gs = find_tool(
         "gswin64c",
         Path.home() / "scoop" / "apps" / "ghostscript" / "current" / "bin" / "gswin64c.exe",
@@ -996,6 +1052,9 @@ def main() -> int:
         return 1
     if not pdffonts:
         report.fail("pdffonts was not found")
+        return 1
+    if not pdfimages:
+        report.fail("pdfimages was not found")
         return 1
     if not gs:
         report.fail("Ghostscript was not found")
@@ -1040,6 +1099,8 @@ def main() -> int:
     scan_document(pdf_path.read_bytes(), report)
     print("Checking font sizes and line weights on all pages")
     check_type_and_lines(pdf_path, report)
+    print("Checking image resolution on all pages")
+    check_image_dpi(pdfimages, pdf_path, report)
 
     pages = sample_pages(page_count, args.all)
     print("Inspecting pages: " + ", ".join(str(p) for p in pages))
