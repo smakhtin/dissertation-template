@@ -316,8 +316,7 @@ $endif$
 \newcommand{\fullpageimagenote}[1]{%
   \begingroup%
   \renewcommand\thefootnote{}%
-  \footnotetext{#1}%
-  \addtocounter{footnote}{-1}%
+  \footnotetext{#1}% does not step the footnote counter, so nothing to undo
   \endgroup%
 }
 \newcommand{\fullpageimage}[2][]{%
@@ -349,7 +348,6 @@ $endif$
 % Keep figure numbering continuous across chapters.
 $if(book)$
 \counterwithout{figure}{chapter}
-\counterwithout{footnote}{chapter}
 $endif$
 $if(images-own-page)$
 % One image per page, centered vertically and horizontally
@@ -634,6 +632,7 @@ $if(book)$
 \addtokomafont{chapter}{\chapterfontfamily\underline}
 \let\oldchapter\chapter
 \RenewDocumentCommand{\chapter}{s o m}{%
+  \setcounter{footnote}{0}% restart footnotes in every chapter, numbered or not
   \IfBooleanTF{#1}{%
     \oldchapter*{#3}%
     % Starred chapters (References) do not update the running header.
